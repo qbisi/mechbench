@@ -42,6 +42,15 @@ pnpm --dir web test
 cargo build --locked --release --bin mechbench
 ```
 
+### Nix binary cache
+
+Run `nix build --accept-flake-config .` to use the signed binary cache at
+`https://qbisi.cachix.org` with the public key declared in `flake.nix`.
+Only pushes to `master` run the Nix builds and publish to Cachix for
+x86_64 Linux, ARM64 Linux and Apple Silicon. The GitHub environment
+`cachix` allows only `master` and supplies the variable `CACHIX_CACHE_NAME`
+and secret `CACHIX_AUTH_TOKEN`. Pull requests run Rust and web checks.
+
 ### 1. Local HTTP Workbench
 
 ```sh
