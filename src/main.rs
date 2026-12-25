@@ -264,10 +264,7 @@ fn resolve_static_source(opts: &ServerOptions) -> Result<Option<StaticSource>, S
     if embedded::is_available() {
         return Ok(Some(StaticSource::Embedded));
     }
-    let mut candidates = vec![
-        PathBuf::from("apps/mechbench/web/dist"),
-        PathBuf::from("web/dist"),
-    ];
+    let mut candidates = vec![PathBuf::from("web/dist")];
     if let Ok(exe) = env::current_exe()
         && let Some(dir) = exe.parent()
     {
@@ -469,7 +466,7 @@ mod tests {
                 "custom=/tmp/replays",
                 "--no-library",
                 "--static-dir",
-                "apps/mechbench/web/dist",
+                "web/dist",
                 "--no-static",
                 "--max-sessions",
                 "8",
@@ -486,7 +483,7 @@ mod tests {
                     (PathBuf::from("/tmp/replays"), Some("custom".to_owned())),
                 ],
                 no_library: true,
-                static_dir: Some(PathBuf::from("apps/mechbench/web/dist")),
+                static_dir: Some(PathBuf::from("web/dist")),
                 no_static: true,
                 max_sessions: 8,
                 parallel: Some(4),

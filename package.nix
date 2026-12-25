@@ -6,7 +6,6 @@
   fetchPnpmDeps,
   pnpmConfigHook,
   rustPlatform,
-  gitRev ? "unknown",
 }:
 
 let
@@ -72,10 +71,6 @@ rustPlatform.buildRustPackage {
   pname = "mechbench";
   inherit version;
 
-  env = {
-    MECHCORE_GIT_REV = gitRev;
-  };
-
   src = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions [
@@ -104,7 +99,7 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "Interactive battle workbench and Antigravity MCP App shell over mechcore rpc";
-    homepage = "https://github.com/qbisi/mechcore";
+    homepage = "https://github.com/qbisi/mechbench";
     mainProgram = "mechbench";
     platforms = [
       "x86_64-linux"

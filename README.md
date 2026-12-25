@@ -3,7 +3,7 @@
 Lightweight interactive battle workbench and Antigravity MCP App shell driven
 by `mechcore rpc`.
 
-`apps/mechbench` is a single standalone Rust package (with zero Cargo
+`mechbench` is a single standalone Rust package (with zero Cargo
 dependencies on any `mechcore-*` crate) plus a React + TypeScript + Vite web
 frontend. `mechbench` spawns and supervises a `mechcore rpc` child process—
 automatically restarting it whenever the `mechcore` binary is rebuilt on disk—
@@ -21,27 +21,31 @@ conversions, and combat timelines exclusively over JSON-RPC.
 | `src/link.rs` | `mechbench link <file \| ->` CLI subcommand encoding layout/fight/match YAML into `#doc=` URLs |
 | `src/library.rs` | Safe read-only `.yaml`/`.yml` replay directory scanning |
 | `src/embedded.rs` | Optional compile-time embedding of `web/dist` |
-| `package.nix` | Nix package building `web/` into a standalone `mechbench` binary with embedded UI (`github:qbisi/mechcore#mechbench`) |
+| `package.nix` | Nix package building `web/` into a standalone `mechbench` binary with embedded UI (`nix build .`) |
 | `web/` | React + TypeScript + Vite frontend (Replay Player + Hangar-style 3D/2D Unit Codex, EN/ZH toggle, `#doc=` hash deep-links, `?session=` and `mechbench:focus` postMessage focus, and Node visual/3D regression tests under `tests/*.test.mjs`) |
 
 ## Usage
 
-Build `mechcore`, the frontend, and `mechbench`:
+Use a separate `mechcore` executable with RPC and timeline support. The
+handshake requires `catalog`, `convert`, and `timeline`, plus `assets` for
+profiles that advertise assets. Set an active profile with
+`mechcore pack profile use` or set `MECHCORE_PROFILE` to a profile or pack path.
+
+Build the web UI first so the release binary embeds it. Alternatively run
+`nix build .` and use `./result/bin/mechbench`.
 
 ```sh
-cargo build -p mechcore
-pnpm --dir apps/mechbench/web install
-pnpm --dir apps/mechbench/web build
-cargo build --manifest-path apps/mechbench/Cargo.toml --release --bin mechbench
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web typecheck
+pnpm --dir web build
+pnpm --dir web test
+cargo build --locked --release --bin mechbench
 ```
 
 ### 1. Local HTTP Workbench
 
 ```sh
-./apps/mechbench/target/release/mechbench \
-  --mechcore target/debug/mechcore \
-  --profile packs/mechabellum \
-  --port 3100 --library tests
+./target/release/mechbench --port 3100
 ```
 
 Open `http://127.0.0.1:3100` in any browser or IDE preview pane. `mechbench`
@@ -59,7 +63,7 @@ its lifecycle with zero background agent daemon tasks):
   "mcpServers": {
     "mechbench": {
       "command": "/path/to/mechbench",
-      "args": ["mcp", "--profile", "/path/to/packs/mechabellum", "--mechcore", "/path/to/target/debug/mechcore"]
+      "args": ["mcp", "--profile", "/path/to/profile.json", "--mechcore", "/path/to/mechcore"]
     }
   }
 }
@@ -83,21 +87,20 @@ or UTF-8 / `raw=1`), `name`, `seed`, `round` (0-based index), `autoplay`
 For hot-reloading Vite development against `mechbench`:
 
 ```sh
-MECHCORE_BIN=target/debug/mechcore \
-  cargo run --manifest-path apps/mechbench/Cargo.toml --bin mechbench -- \
-  --profile packs/mechabellum --port 3100 --library tests --no-static
-pnpm --dir apps/mechbench/web dev
+# Run in separate terminals
+cargo run -- --port 3100 --no-static
+pnpm --dir web dev
 ```
 
 ## Boundaries
 
-- **Zero `mechcore` crate linkage**: `apps/mechbench` has zero Cargo
+- **Zero `mechcore` crate linkage**: `mechbench` has zero Cargo
   dependencies on any `mechcore-*` crate and delegates profile resolution,
   catalog export, visual asset manifest/file reading, document conversion, and
   combat timeline simulation exclusively to `mechcore rpc`.
 - **Standard YAML inputs only**: accepts `layout`, `fight`, and `match` YAML
   documents (binary replay formats must be converted to YAML externally).
 - Format Rust changes with
-  `cargo fmt --manifest-path apps/mechbench/Cargo.toml --all`.
-- Run frontend checks via `pnpm --dir apps/mechbench/web typecheck`, `build`,
+  `cargo fmt --all`.
+- Run frontend checks via `pnpm --dir web typecheck`, `build`,
   and `test`.

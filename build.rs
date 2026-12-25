@@ -1,4 +1,4 @@
-//! Packs `apps/mechbench/web/dist` into `OUT_DIR/embedded_web.rs` when built,
+//! Packs `web/dist` into `OUT_DIR/embedded_web.rs` when built,
 //! enabling a single self-contained `mechbench` binary with zero extra crate
 //! dependencies while staying buildable on fresh checkouts without `web/dist`.
 
