@@ -13,8 +13,8 @@ const makeTimeline = (round, ticks = 4) => ({
   ticks,
   ticks_per_second: 20,
   cores: [
-    { seat: 'blue', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
-    { seat: 'red', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+    { seat: 'blue', begin: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+    { seat: 'red', begin: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
   ],
   rosters: [[], []],
   arsenals: [{ skills: [], equipment: [] }, { skills: [], equipment: [] }],
@@ -133,7 +133,7 @@ const makeElement = (tag = 'div', id = '') => {
   return el;
 };
 
-function bootLivePlayer({ rounds, initialIndex = 0, fetchRound, fetchImpl, autoplay = false, title }) {
+function bootLivePlayer({ rounds, initialIndex = 0, fetchRound, fetchImpl, autoplay = false, title, coreMaximums = null }) {
   const elements = new Map();
   const getEl = (id) => {
     if (!elements.has(id)) elements.set(id, makeElement('div', id));
@@ -170,6 +170,7 @@ function bootLivePlayer({ rounds, initialIndex = 0, fetchRound, fetchImpl, autop
     addEventListener() {},
     __MECHBENCH_BOOT__: {
       embedded,
+      coreMaximums,
       title,
       rosterAssets: { units: {}, techs: {}, images: {} },
       arsenalAssets: { skills: {}, equipment: {}, images: {} },
@@ -832,17 +833,15 @@ test('live mode boots directly on embedded.initialIndex and lazily loads earlier
   assert.equal(getEl('previous-round').disabled, true);
 });
 
-test('red and blue reactor core health bars render for explicit maximums, fall back when maximum is null, and stay unknown when begin is null', () => {
-  // Explicit begin and maximum (typical hydrated match round 2+):
+test('red and blue reactor core health bars use session coreMaximums, fall back to core.begin, and stay unknown when begin is null', () => {
+  // Match session with cross-round coreMaximums:
   {
     const round = makeTimeline(3, 10);
     round.cores[0].begin = 2400;
-    round.cores[0].maximum = 4000;
     round.cores[0].damage = 400;
     round.cores[1].begin = 3000;
-    round.cores[1].maximum = 4000;
     round.cores[1].damage = 0;
-    const { player, getEl } = bootLivePlayer({ rounds: [round] });
+    const { player, getEl } = bootLivePlayer({ rounds: [round], coreMaximums: [4000, 4000] });
     player.seek(0);
     assert.equal(getEl('core-0').classList.contains('unknown'), false);
     assert.equal(getEl('core-1').classList.contains('unknown'), false);
@@ -857,14 +856,12 @@ test('red and blue reactor core health bars render for explicit maximums, fall b
     assert.equal(getEl('core-value-0').textContent, '2000');
   }
 
-  // Known begin with null maximum (e.g. stateless RPC timeline without match history):
+  // Standalone single-round timeline without session coreMaximums falls back to core.begin:
   {
     const round = makeTimeline(1, 10);
     round.cores[0].begin = 3000;
-    round.cores[0].maximum = null;
     round.cores[0].damage = 600;
     round.cores[1].begin = 2800;
-    round.cores[1].maximum = null;
     round.cores[1].damage = 0;
     const { player, getEl } = bootLivePlayer({ rounds: [round] });
     player.seek(0);
@@ -884,9 +881,7 @@ test('red and blue reactor core health bars render for explicit maximums, fall b
   {
     const round = makeTimeline(1, 10);
     round.cores[0].begin = null;
-    round.cores[0].maximum = null;
     round.cores[1].begin = null;
-    round.cores[1].maximum = null;
     const { player, getEl } = bootLivePlayer({ rounds: [round] });
     player.seek(0);
     assert.equal(getEl('core-0').classList.contains('unknown'), true);

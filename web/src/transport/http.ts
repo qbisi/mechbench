@@ -115,19 +115,9 @@ export class HttpEngineClient implements EngineClient {
     });
   }
 
-  async getRoundTimeline(sessionId: string, roundIndex: number): Promise<RoundTimelinePayload> {
-    const payload = await this.requestJson<RoundTimelinePayload>(
+  getRoundTimeline(sessionId: string, roundIndex: number): Promise<RoundTimelinePayload> {
+    return this.requestJson<RoundTimelinePayload>(
       `/api/sessions/${encodeURIComponent(sessionId)}/rounds/${roundIndex}`,
     );
-    if (payload.core_maximums && Array.isArray(payload.timeline?.cores)) {
-      for (let i = 0; i < 2; i++) {
-        const core = payload.timeline.cores[i];
-        const max = payload.core_maximums[i];
-        if (core && core.maximum == null && typeof max === 'number' && max > 0) {
-          core.maximum = max;
-        }
-      }
-    }
-    return payload;
   }
 }

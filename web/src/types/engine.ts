@@ -77,6 +77,7 @@ export interface SessionSummary {
   producer: string;
   source_label: string;
   single_round: boolean;
+  core_maximums?: [number | null, number | null];
   warnings: string[];
   rounds: RoundSummary[];
 }
@@ -88,7 +89,6 @@ export interface CoreOfficer {
 export interface CoreSummary {
   seat: 'blue' | 'red';
   begin: number | null;
-  maximum: number | null;
   damage: number;
   supply: number;
   officers?: CoreOfficer[];
@@ -113,7 +113,6 @@ export interface RoundTimelinePayload {
   seed?: number;
   seed_source?: string;
   warnings?: string[];
-  core_maximums?: [number | null, number | null];
   timeline: Timeline;
 }
 

@@ -302,7 +302,6 @@ test('roster, arsenal, and player.js render packs/reference battle with empty as
       {
         seat: 'blue',
         begin: 3000,
-        maximum: 3000,
         damage: 0,
         supply: 200,
         officers: [{ key: 'supply_officer' }],
@@ -314,7 +313,6 @@ test('roster, arsenal, and player.js render packs/reference battle with empty as
       {
         seat: 'red',
         begin: 3000,
-        maximum: 3000,
         damage: 0,
         supply: 200,
         officers: [],

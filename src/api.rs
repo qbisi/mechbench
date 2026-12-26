@@ -515,6 +515,7 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
+        assert!(opened.get("core_maximums").is_none());
         let session_id = opened["id"].as_str().unwrap();
 
         let round_uri = format!("/api/sessions/{session_id}/rounds/0");
@@ -522,7 +523,6 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(round["round"], 1);
         assert_eq!(round["timeline"]["ticks"], 25);
-        assert!(round.get("core_maximums").is_none());
 
         let calls_before = mock.timeline_calls.load(Ordering::Relaxed);
         let (status, _) = get_json(&app, &round_uri).await;
@@ -595,7 +595,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn match_rounds_advertise_opening_core_maximums() {
+    async fn match_sessions_advertise_opening_core_maximums() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("match.yaml"), "kind: match\n").unwrap();
 
@@ -615,13 +615,11 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(opened["rounds"].as_array().unwrap().len(), 2);
+        assert_eq!(opened["core_maximums"], json!([4100, 3900]));
         let session_id = opened["id"].as_str().unwrap();
 
-        for idx in 0..2 {
-            let (status, round) =
-                get_json(&app, &format!("/api/sessions/{session_id}/rounds/{idx}")).await;
-            assert_eq!(status, StatusCode::OK);
-            assert_eq!(round["core_maximums"], json!([4100, 3900]));
-        }
+        let (status, fetched) = get_json(&app, &format!("/api/sessions/{session_id}")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(fetched["core_maximums"], json!([4100, 3900]));
     }
 }

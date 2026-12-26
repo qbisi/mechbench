@@ -558,8 +558,8 @@ test('player.js applies packs/reference manifest + visual_overrides live in SVG 
     ticks_per_second: 20,
     ticks: 30,
     cores: [
-      { seat: 'blue', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
-      { seat: 'red', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+      { seat: 'blue', begin: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+      { seat: 'red', begin: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
     ],
     rosters: [
       [{
@@ -685,8 +685,8 @@ test('player.js applies Layer 4 active modifiers to model.rig and states.burrow.
     ticks_per_second: 20,
     ticks: 30,
     cores: [
-      { seat: 'blue', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
-      { seat: 'red', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+      { seat: 'blue', begin: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+      { seat: 'red', begin: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
     ],
     rosters: [
       [{

@@ -80,6 +80,8 @@ pub struct SessionSummary {
     pub producer: &'static str,
     pub source_label: String,
     pub single_round: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_maximums: Option<[Option<i32>; 2]>,
     pub warnings: Vec<String>,
     pub rounds: Vec<RoundSummary>,
 }
@@ -107,8 +109,6 @@ struct RoundEnvelopeHeader<'a> {
     seed_source: Option<&'a str>,
     #[serde(skip_serializing_if = "is_empty_slice")]
     warnings: &'a [String],
-    #[serde(skip_serializing_if = "Option::is_none")]
-    core_maximums: Option<[Option<i32>; 2]>,
 }
 
 fn is_empty_slice(items: &[String]) -> bool {
@@ -125,7 +125,6 @@ enum RoundInput {
 struct RoundSpec {
     round: i32,
     key: String,
-    core_maximums: [Option<i32>; 2],
     input: RoundInput,
 }
 
@@ -142,6 +141,7 @@ struct SessionRecord {
     title: String,
     producer: &'static str,
     single_round: bool,
+    core_maximums: Option<[Option<i32>; 2]>,
     warnings: Vec<String>,
     source_label: String,
     specs: Vec<Arc<RoundSpec>>,
@@ -208,6 +208,7 @@ impl SessionRecord {
             producer: self.producer,
             source_label: self.source_label.clone(),
             single_round: self.single_round,
+            core_maximums: self.core_maximums,
             warnings: self.warnings.clone(),
             rounds,
         }
@@ -567,12 +568,7 @@ impl WorkbenchService {
                 let spec = Arc::clone(&session.specs[index]);
                 let cache_key = (spec.key.clone(), view);
                 if let Some(cached) = guard.timeline_cache.get(&cache_key).cloned() {
-                    return encode_round_payload_json(
-                        session_id,
-                        index,
-                        &cached,
-                        spec.core_maximums,
-                    );
+                    return encode_round_payload_json(session_id, index, &cached);
                 }
                 if view == TimelineView::Playback
                     && matches!(session.slots[index], RoundSlot::Computing)
@@ -601,8 +597,7 @@ impl WorkbenchService {
             Ok((actual_gen, cached)) => {
                 guard.sync_generation(actual_gen);
                 let cached = Arc::new(cached);
-                let encoded =
-                    encode_round_payload_json(session_id, index, &cached, spec.core_maximums)?;
+                let encoded = encode_round_payload_json(session_id, index, &cached)?;
                 guard.insert_cached_timeline((spec.key.clone(), view), Arc::clone(&cached));
                 if view == TimelineView::Playback
                     && let Some(session_mut) = guard.sessions.get_mut(session_id)
@@ -663,6 +658,7 @@ impl WorkbenchService {
             title: prepared.title,
             producer: "simulator",
             single_round: specs.len() == 1,
+            core_maximums: prepared.core_maximums,
             warnings: Vec::new(),
             source_label,
             specs,
@@ -707,6 +703,7 @@ impl Drop for WorkbenchService {
 struct PreparedRpcSession {
     kind: &'static str,
     title: String,
+    core_maximums: Option<[Option<i32>; 2]>,
     specs: Vec<RoundSpec>,
 }
 
@@ -777,10 +774,10 @@ fn prepare_via_rpc(
             Ok(PreparedRpcSession {
                 kind,
                 title,
+                core_maximums: None,
                 specs: vec![RoundSpec {
                     round,
                     key,
-                    core_maximums: [None, None],
                     input: RoundInput::Layout { layout, seed },
                 }],
             })
@@ -826,7 +823,6 @@ fn prepare_via_rpc(
                 specs.push(RoundSpec {
                     round,
                     key,
-                    core_maximums,
                     input: RoundInput::MatchRound { state, actions },
                 });
             }
@@ -835,13 +831,18 @@ fn prepare_via_rpc(
                     "this match holds no completed deployment to play",
                 ));
             }
-            Ok(PreparedRpcSession { kind, title, specs })
+            Ok(PreparedRpcSession {
+                kind,
+                title,
+                core_maximums,
+                specs,
+            })
         }
         _ => unreachable!("detect_yaml_kind filters kinds"),
     }
 }
 
-fn match_core_maximums(rounds: &[Value]) -> [Option<i32>; 2] {
+fn match_core_maximums(rounds: &[Value]) -> Option<[Option<i32>; 2]> {
     let mut maximums = [None::<i32>; 2];
     for entry in rounds {
         let Some(state) = entry.get("state") else {
@@ -859,7 +860,7 @@ fn match_core_maximums(rounds: &[Value]) -> [Option<i32>; 2] {
             }
         }
     }
-    maximums
+    maximums.iter().any(Option::is_some).then_some(maximums)
 }
 
 fn actions_have_concede(actions_obj: &Value) -> bool {
@@ -994,7 +995,6 @@ fn encode_round_payload_json(
     session_id: &str,
     index: usize,
     cached: &CachedRoundJson,
-    core_maximums: [Option<i32>; 2],
 ) -> Result<Vec<u8>> {
     let header = RoundEnvelopeHeader {
         session_id,
@@ -1004,10 +1004,6 @@ fn encode_round_payload_json(
         seed: cached.seed,
         seed_source: cached.seed_source.as_deref(),
         warnings: &cached.warnings,
-        core_maximums: core_maximums
-            .iter()
-            .any(Option::is_some)
-            .then_some(core_maximums),
     };
     let mut bytes = serde_json::to_vec(&header).map_err(|err| {
         WorkbenchError::failed(format!("failed to serialize round header: {err}"))
