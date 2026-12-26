@@ -6,6 +6,11 @@ import {
   type PlayerAssetsBundle,
   type UnitCodexEntry,
 } from '../player/assets';
+import {
+  resolveSkillDamageAtLevel,
+  resolveSkillShots,
+  resolveUnitMainSkill,
+} from '../player/catalogSkills';
 import type { CatalogJson, CatalogUnit } from '../types/engine';
 import { FormationGrid } from './FormationGrid';
 
@@ -294,13 +299,14 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
     if (!stageLoaded || !selected) return;
     const win = iframeRef.current?.contentWindow as ModelStageWindow | null;
     if (!win?.modelStage) return;
+    const mainSkill = resolveUnitMainSkill(catalog, selected.spec)?.skill ?? null;
     win.modelStage.setListener((next) => setStageState(next));
     win.modelStage.setUnit({
       id: selected.spec.id,
       kind: selected.kind,
       air: selected.spec.domain === 'air',
       travel: selected.spec.move_speed,
-      direct: selected.spec.attack.path?.type !== 'projectile',
+      direct: mainSkill?.delivery.type !== 'projectile',
       level: unitLevelRef.current,
       width: selected.spec.footprint?.width ?? selected.spec.formation?.footprint?.width,
       depth: selected.spec.footprint?.depth ?? selected.spec.formation?.footprint?.depth,
@@ -309,7 +315,7 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
     return () => {
       win.modelStage?.setListener(null);
     };
-  }, [stageLoaded, selected]);
+  }, [stageLoaded, selected, catalog]);
 
   // Sync rank armour level to 3D/2D stage without resetting camera.
   useEffect(() => {
@@ -484,27 +490,29 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
   const statSummary = useMemo(() => {
     if (!selected) return null;
     const spec = selected.spec;
+    const mainSkill = resolveUnitMainSkill(catalog, spec)?.skill ?? null;
     const members = spec.formation?.members ?? 1;
     // Mirrors `crates/document/src/ledger.rs::buy_at_level`: supply + (level - 1) * upgrade_supply
     const baseSupply = spec.price?.supply ?? 0;
     const upgradeSupply = spec.price?.upgrade_supply ?? 0;
     const costAtLevel = baseSupply + (unitLevel - 1) * upgradeSupply;
     const hp = spec.max_life * unitLevel;
-    const atk = spec.attack.base_damage * unitLevel;
-    const shots = spec.attack.path?.count && spec.attack.path.count > 1 ? spec.attack.path.count : 1;
-    const interval = spec.attack.timing?.interval ?? 0;
+    const atk = resolveSkillDamageAtLevel(mainSkill, unitLevel);
+    const shots = resolveSkillShots(mainSkill);
+    const interval = mainSkill?.cadence.timing.interval ?? 0;
     const dps = interval > 0 ? (atk * shots) / interval : 0;
-    const minRange = spec.attack.min_range ?? 0;
-    const rangeText = spec.attack.melee
+    const minRange = mainSkill?.targeting.min_range ?? 0;
+    const range = mainSkill?.targeting.range ?? 0;
+    const rangeText = mainSkill?.targeting.melee
       ? t.models.meleeLabel
       : minRange > 0
-        ? `${minRange}–${spec.attack.range}${t.models.unitMeters}`
-        : `${spec.attack.range}${t.models.unitMeters}`;
-    const splash = spec.attack.splash_radius ?? 0;
+        ? `${minRange}–${range}${t.models.unitMeters}`
+        : `${range}${t.models.unitMeters}`;
+    const splash = mainSkill?.impact?.splash_radius ?? 0;
     const upgradeExp = spec.experience?.upgrade_exp?.[unitLevel - 1] ?? null;
     const killExp = spec.experience?.loot_exp?.[unitLevel - 1] ?? null;
     const reactorScore = spec.reactor_score?.[unitLevel - 1] ?? null;
-    const targets = spec.attack.targets;
+    const targets = mainSkill?.targeting.targets;
     const targetLabel =
       targets?.ground && targets?.air
         ? t.models.targetBoth
@@ -513,7 +521,7 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
           : targets?.air
             ? t.models.targetAirOnly
             : t.models.targetNone;
-    const rawPath = spec.attack.path?.type ?? 'direct';
+    const rawPath = mainSkill?.delivery.type ?? 'instant';
     const pathLabel = t.models.pathLabels[rawPath] ?? rawPath;
 
     return {
@@ -535,7 +543,7 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
       depth: spec.footprint?.depth ?? spec.formation?.footprint?.depth ?? 20,
       slotSize: spec.formation?.slot_size ?? spec.footprint?.width ?? 20,
     };
-  }, [selected, unitLevel, t.models]);
+  }, [catalog, selected, unitLevel, t.models]);
 
   const primaryName = (u: UnitEntry) => (locale === 'zh' ? u.zh : u.en);
   const secondaryName = (u: UnitEntry) => (locale === 'zh' ? u.en : u.zh);

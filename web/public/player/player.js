@@ -124,7 +124,7 @@
       if (pathKind === 'around') {
         return { anim: { type: 'spin', windup_s: 0.65, duration_s: 1.7 }, vfx: { preset: 'builtin:ring_slash', effectivePreset: 'builtin:ring_slash', params: { color: '#ffc46b', blade_color: '#ffffff', spark_color: '#ffa13a', life: 0.85 } } };
       }
-      if (pathKind === 'direct') {
+      if (pathKind === 'instant' || pathKind === 'direct') {
         return { anim: { type: 'melee_swing', windup_s: 0.25, duration_s: 0.6 }, vfx: { preset: 'builtin:melee_arc', effectivePreset: 'builtin:melee_arc', params: { style: 'sparks', color: '#ff9f43', life: 0.3 } } };
       }
       return { anim: null, vfx: { preset: 'builtin:projectile', effectivePreset: 'builtin:projectile', params: { style: 'bolt', color: '#f4f4f4', trail: 8, head: 0.6, width: 0.5 } } };
@@ -272,6 +272,36 @@
     };
     rigResolutionCache.set(cacheKey, resolved);
     return resolved;
+  }
+
+  function isSpinSkill(sk) {
+    return Boolean(sk && sk.cadence_gate === 'around_enemy_count');
+  }
+
+  function isSideArmSkill(sk) {
+    return Boolean(sk && sk.scheduling === 'side_arm');
+  }
+
+  function isInstantDirectSkill(sk) {
+    return Boolean(sk && sk.delivery_kind === 'instant' && !isSpinSkill(sk) && !sk.self_destruct);
+  }
+
+  function isBeamCycleSkill(sk) {
+    return Boolean(
+      sk && !sk.melee && (
+        isInstantDirectSkill(sk)
+        || sk.delivery_kind === 'laser'
+        || sk.delivery_kind === 'control_beam'
+        || sk.delivery_kind === 'sweep'
+      ),
+    );
+  }
+
+  function skillVisualKind(sk, fallback = 'instant') {
+    if (!sk) return fallback;
+    if (isSpinSkill(sk)) return 'around';
+    if (sk.self_destruct) return 'suicide';
+    return sk.delivery_kind || fallback;
   }
 
   function resolveEntitySkillVisual(by, skillKey, pathKind, tick, runtime = null) {
@@ -516,15 +546,12 @@
       const attackCycles = u.attack_cycles || [];
       const hasMeleeCycles = attackCycles.some((c) => {
         const sk = skillsBySlot.get(c.slot);
-        return sk ? (sk.melee && sk.kind !== 'around') : false;
+        return Boolean(sk && sk.melee && !isSpinSkill(sk));
       });
-      const hasSpinCycles = attackCycles.some((c) => skillsBySlot.get(c.slot)?.kind === 'around');
-      const hasBeamCycles = attackCycles.some((c) => {
-        const sk = skillsBySlot.get(c.slot);
-        return sk ? (!sk.melee && (sk.kind === 'direct' || sk.kind === 'laser' || sk.kind === 'control_beam' || sk.kind === 'sweep')) : false;
-      });
-      const hasControlBeams = (u.skills || []).some((sk) => sk.kind === 'control_beam');
-      const hasSweeps = (u.skills || []).some((sk) => sk.kind === 'sweep');
+      const hasSpinCycles = attackCycles.some((c) => isSpinSkill(skillsBySlot.get(c.slot)));
+      const hasBeamCycles = attackCycles.some((c) => isBeamCycleSkill(skillsBySlot.get(c.slot)));
+      const hasControlBeams = (u.skills || []).some((sk) => sk.delivery_kind === 'control_beam');
+      const hasSweeps = (u.skills || []).some((sk) => sk.delivery_kind === 'sweep');
       const controls = (u.controls || []).map((cs) => {
         const cn = cs.to - cs.from + 1;
         return {
@@ -616,7 +643,7 @@
         gone: null, by: owner || null, splash: 0, mounts: null,
       };
       if (owner && (owner.what === 'unit' || owner.what === 'building')) {
-        const dual = owner.what === 'unit' && owner.skills.some((s) => s.weapon_mode === 'side_arm');
+        const dual = owner.what === 'unit' && owner.skills.some(isSideArmSkill);
         o.mounts = Sprites.weaponMuzzles(owner.kind, skillKey, weaponIndex, o.skillSlot, 0, dual ? 'dual' : 'default');
       }
       projectiles.set(p.id, o);
@@ -671,7 +698,7 @@
             projectile.skillKey = skillKey;
             projectile.fireIndex = fireIndex;
             const dual = projectile.by?.what === 'unit'
-              && projectile.by.skills.some((s) => s.weapon_mode === 'side_arm');
+              && projectile.by.skills.some(isSideArmSkill);
             projectile.mounts = Sprites.weaponMuzzles(
               projectile.by?.kind,
               skillKey,
@@ -695,7 +722,7 @@
           const by = localRef(e.source);
           const direct = e.subject == null;
           const sk = by?.what === 'unit' && e.skill_slot != null ? by.skillsBySlot.get(e.skill_slot) : undefined;
-          const isSpin = by?.what === 'unit' && direct && Boolean(sk && sk.kind === 'around');
+          const isSpin = by?.what === 'unit' && direct && isSpinSkill(sk);
           if (isSpin) {
             // a spin's blows land on one tick, and it whirls once about its unit
             e.spin = true;
@@ -1065,7 +1092,7 @@
         const cycle = o.attackCycles[j];
         if (cycle.start_tick < spanFrom) break;
         const sk = o.skillsBySlot.get(cycle.slot);
-        if (!sk || !sk.melee || sk.kind === 'around') continue;
+        if (!sk || !sk.melee || isSpinSkill(sk)) continue;
         if (cycle.start_tick - 0.5 > tau) continue;
         if (tau - cycle.start_tick > 15 * TPS) break;
         const [windup, total] = skillSwingTiming(sk, cycle);
@@ -1084,17 +1111,18 @@
       }
     } else if (o.what === 'unit' && o.hasBeamCycles) {
       let sampledMain = false;
-      const hasSlot0Main = o.skillsBySlot.get(0)?.kind === 'direct' && o.skillsBySlot.get(0)?.skill_key === 'main';
-      // Sample the latest main direct cycle within the current life span with
+      const slot0 = o.skillsBySlot.get(0);
+      const hasSlot0Main = isInstantDirectSkill(slot0) && slot0?.skill_key === 'main';
+      // Sample the latest main instant-direct cycle within the current life span with
       // NO arbitrary 15s cutoff, so post-attack recharge chains (e.g. Raiden
       // AttackA -> PreAttackA -> ReadyAttackA) persist across long chases.
       for (let j = o.attackCycles.length - 1; j >= 0; j--) {
         const cycle = o.attackCycles[j];
         if (cycle.start_tick < spanFrom) break;
         const sk = o.skillsBySlot.get(cycle.slot);
-        if (!sk || sk.melee || !(sk.kind === 'direct' || sk.kind === 'laser' || sk.kind === 'control_beam' || sk.kind === 'sweep')) continue;
+        if (!isBeamCycleSkill(sk)) continue;
         if (cycle.start_tick - 0.5 > tau) continue;
-        if (!sampledMain && sk.kind === 'direct' && sk.skill_key === 'main' && (!hasSlot0Main || cycle.slot === 0)) {
+        if (!sampledMain && isInstantDirectSkill(sk) && sk.skill_key === 'main' && (!hasSlot0Main || cycle.slot === 0)) {
           sampledMain = true;
           const elapsed = tau - (cycle.start_tick - 0.5);
           if (cycle.impact_tick != null && cycle.impact_tick > cycle.start_tick) {
@@ -1125,7 +1153,7 @@
         if (pose.strike < 0) {
           const start = cycle.start_tick - 0.5;
           const end = (cycle.attacking_end_tick ?? cycle.end_tick) + 0.5;
-          if (sk.kind === 'direct') {
+          if (isInstantDirectSkill(sk)) {
             const [windup, total] = skillSwingTiming(sk, cycle);
             const s = attackCyclePhase(cycle, tau, windup, total);
             if (s >= 0) {
@@ -1143,7 +1171,7 @@
     } else if (o.strikes && o.strikes.length) {
       const mainSk = o.skillsBySlot?.get(0);
       const hit = before(o.strikes, tau + 0.5);
-      if (hit >= 0 && o.strikes[hit] >= spanFrom && mainSk?.kind === 'direct' && !mainSk.melee) {
+      if (hit >= 0 && o.strikes[hit] >= spanFrom && isInstantDirectSkill(mainSk) && !mainSk.melee) {
         pose.mainImpactAge = (tau + 0.5 - o.strikes[hit]) / TPS;
       }
       const [windup, total] = skillSwingTiming(mainSk, null);
@@ -1170,7 +1198,7 @@
         const cycle = o.attackCycles[j];
         if (cycle.start_tick < spanFrom) break;
         const sk = o.skillsBySlot.get(cycle.slot);
-        if (!sk || sk.kind !== 'around') continue;
+        if (!isSpinSkill(sk)) continue;
         if (cycle.start_tick - 0.5 > tau) continue;
         if (tau - cycle.start_tick > 15 * TPS) break;
         const { length, nonInterruptible } = spinTimingFor(o, sk.skill_key, tau);
@@ -1184,7 +1212,7 @@
         }
       }
     } else if (o.spins && o.spins.length) {
-      const spinSk = (o.skills || []).find((sk) => sk.kind === 'around');
+      const spinSk = (o.skills || []).find(isSpinSkill);
       const { windup, length, nonInterruptible } = spinTimingFor(o, spinSk?.skill_key, tau);
       const k = before(o.spins, tau + windup * TPS + 0.5);
       for (const j of [k, k - 1]) {
@@ -1794,12 +1822,12 @@
   }
 
   function unitMode(u, s, time) {
-    const sideArm = u.skills.find((sk) => sk.weapon_mode === 'side_arm');
+    const sideArm = u.skills.find(isSideArmSkill);
     const dualRanged = Boolean(sideArm);
     for (const pre of u.preemptive) {
       if (time >= pre.from && time <= pre.to + 1) {
         const sk = u.skillsBySlot.get(pre.slot);
-        const mode = sk?.kind === 'suicide' ? 'suicide_charge' : (sk?.melee ? 'melee' : 'preemptive');
+        const mode = sk?.self_destruct ? 'suicide_charge' : (sk?.melee ? 'melee' : 'preemptive');
         const duration = pre.ready_tick != null
           ? (pre.ready_tick - pre.from)
           : (pre.duration_ticks ?? 1.5 * TPS);
@@ -2557,7 +2585,7 @@
     Sprites.glow(ctx, 0, 0, look.width * 1.6, look.outer, k * 0.8);
   }
 
-  // Continuous control beams (`kind: "control_beam"`): driven directly from live
+  // Continuous control beams (`delivery_kind: "control_beam"`): driven directly from live
   // skill_states and skill_targets, styled via the 5-layer visual resolver.
   function drawControlBeam(from, to, timeSec, seed, strength = 1, look = null) {
     const beamLook = look || normalizeBeamLook(visualResolver.resolveUnitSkill({ unitKey: '', skillKey: 'main', pathKind: 'control_beam' }).vfx);
@@ -2793,7 +2821,7 @@
           drawControlBeam(from, to, timeSec, seed, strength, ctrlLook);
         };
         for (const sk of u.skills) {
-          if (sk.kind !== 'control_beam') continue;
+          if (sk.delivery_kind !== 'control_beam') continue;
           const activeState = u.skillStates.some(
             (ss) => ss.slot === sk.slot && ss.status === 'attack' && tau >= ss.from - 0.5 && tau <= ss.to + 0.5,
           );
@@ -2970,7 +2998,7 @@
               if (e.ring && from) splashRing(from.x, from.z, e.ring, age, ringColor);
               break;
             }
-            if (sk?.kind === 'sweep') {
+            if (sk?.delivery_kind === 'sweep') {
               // The sweeping beam itself is drawn continuously by drawActiveBeams;
               // draw a brief burn flash where each target is struck.
               const sweepLook = beamLookFor(by, sk.skill_key, 'sweep', e.tick);
@@ -2978,25 +3006,25 @@
                 place(at.x, at.z, 0, 1, at.y || 0);
                 Sprites.glow(ctx, 0, 0, 4.5, sweepLook.mid || '#f975ff', 1 - age / 0.3);
               }
-            } else if (sk?.kind === 'control_beam') {
+            } else if (sk?.delivery_kind === 'control_beam') {
               // Control beams are drawn continuously by drawActiveBeams; avoid double-drawing here.
             } else if (by && at && from) {
-              const pathKind = sk?.kind || 'direct';
+              const pathKind = skillVisualKind(sk, 'instant');
               const resolved = resolveEntitySkillVisual(by, sk?.skill_key || 'main', pathKind, e.tick, {
                 from,
                 to: at,
                 radius: e.ring || 0,
               });
               const isBeamHit = !sk?.melee && (
-                sk?.kind === 'laser'
+                sk?.delivery_kind === 'laser'
                 || resolved.vfx.effectivePreset === 'builtin:beam'
                 || resolved.vfx.effectivePreset === 'builtin:lightning'
               );
               if (isBeamHit) {
                 const bLook = normalizeBeamLook(resolved.vfx);
                 // Channeled multi-weapon laser skills fire from every bound weapon socket simultaneously;
-                // direct group lightning (e.g. Raiden [0,1,2] / [3,4]) cycles across all bound weapon indices.
-                const multiWeapons = sk?.kind === 'laser' && sk.weapon_indices?.length > 1
+                // instant group lightning (e.g. Raiden [0,1,2] / [3,4]) cycles across all bound weapon indices.
+                const multiWeapons = sk?.delivery_kind === 'laser' && sk.weapon_indices?.length > 1
                   ? sk.weapon_indices
                   : [e.weapon_index ?? (sk?.weapon_indices?.length === 1
                     ? sk.weapon_indices[0]
@@ -3100,14 +3128,14 @@
         default:
       }
     }
-    // Causal `around` (spin) impact VFX fallback when an AttackCycle lands its
+    // Causal `around_enemy_count` (spin) impact VFX fallback when an AttackCycle lands its
     // blow without emitting a `damage` event (e.g. fully absorbed by a shield).
     for (const u of units) {
       if (!u.hasSpinCycles) continue;
       for (const cycle of u.attackCycles) {
         if (cycle.cancelled || cycle.impact_tick == null) continue;
         const sk = u.skillsBySlot.get(cycle.slot);
-        if (!sk || sk.kind !== 'around') continue;
+        if (!isSpinSkill(sk)) continue;
         if (u.spinImpactSet?.has(cycle.impact_tick)) continue;
         const age = (tau - cycle.impact_tick) / TPS;
         if (age < 0 || age > 0.9) continue;
@@ -3256,7 +3284,7 @@
     const sk = by.what === 'unit' && skillKey
       ? (by.skills || []).find((s) => s.skill_key === skillKey)
       : (by.skills?.[0] || null);
-    const pathKind = sk?.kind || 'projectile';
+    const pathKind = skillVisualKind(sk, 'projectile');
     const res = resolveEntitySkillVisual(by, skillKey || sk?.skill_key || 'main', pathKind, tick);
     const p = res.vfx.params || {};
     return p.impact_color || p.core || p.outer || p.color || p.colour || p.flame || (TEAMS[by.team] || TEAMS[0]).accent;

@@ -15,10 +15,17 @@ import {
   resolveI18nTechName,
 } from '../src/player/assets.ts';
 
+import {
+  resolveSkillDamageAtLevel,
+  resolveSkillShots,
+  resolveUnitMainSkill,
+} from '../src/player/catalogSkills.ts';
+
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const refManifest = JSON.parse(read('./fixtures/reference/assets/manifest.json'));
 const refI18nEn = JSON.parse(read('./fixtures/reference/assets/i18n/en.json'));
 const refI18nZh = JSON.parse(read('./fixtures/reference/assets/i18n/zh.json'));
+const refSkillsShard = JSON.parse(read('./fixtures/reference/data/skills.json'));
 const refUnits = JSON.parse(read('./fixtures/reference/data/units.json'));
 const refTechs = JSON.parse(read('./fixtures/reference/data/technologies.json'));
 const refEquips = JSON.parse(read('./fixtures/reference/data/equipments.json'));
@@ -34,6 +41,7 @@ function makeReferenceCatalog() {
   return {
     schema_version: 1,
     build: '1.0.0',
+    skills: refSkillsShard.skills,
     units: refUnits.units,
     technologies: refTechs.technologies,
     equipments: refEquips.equipments,
@@ -577,7 +585,12 @@ test('player.js applies packs/reference manifest + visual_overrides live in SVG 
     units: [
       {
         id: 1, kind: 'sniper', original_team: 0, level: 1, air: false, radius: 400, max_life: 1500,
-        skills: [{ slot: 0, skill_key: 'main', role: 'main', kind: 'laser', melee: false, weapon_indices: [0] }],
+        skills: [{
+          slot: 0, slot_id: 'main', subslot_index: 0, skill_slug: 'sniper_main', skill_key: 'main',
+          role: 'main', delivery_kind: 'laser', scheduling: 'primary', melee: false,
+          weapon_layout: 'single', weapon_indices: [0],
+          timing: { prepare_ms: 200, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 },
+        }],
         teams: [{ from: 1, to: 30, team: 0 }],
         spans: [{
           from: 1, to: 30, rebirth_count: 0,
@@ -588,7 +601,12 @@ test('player.js applies packs/reference manifest + visual_overrides live in SVG 
       },
       {
         id: 2, kind: 'trooper', original_team: 1, level: 1, air: false, radius: 200, max_life: 200,
-        skills: [{ slot: 0, skill_key: 'main', role: 'main', kind: 'projectile', melee: false, weapon_indices: [0] }],
+        skills: [{
+          slot: 0, slot_id: 'main', subslot_index: 0, skill_slug: 'trooper_main', skill_key: 'main',
+          role: 'main', delivery_kind: 'projectile', scheduling: 'primary', melee: false,
+          weapon_layout: 'single', weapon_indices: [0],
+          timing: { prepare_ms: 100, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 },
+        }],
         teams: [{ from: 1, to: 30, team: 1 }],
         spans: [{
           from: 1, to: 30, rebirth_count: 0,
@@ -709,7 +727,12 @@ test('player.js applies Layer 4 active modifiers to model.rig and states.burrow.
       air: false,
       radius: 400,
       max_life: 2000,
-      skills: [{ slot: 0, skill_key: 'main', role: 'main', kind: 'direct', melee: true, weapon_indices: [0] }],
+      skills: [{
+        slot: 0, slot_id: 'main', subslot_index: 0, skill_slug: 'walker_main', skill_key: 'main',
+        role: 'main', delivery_kind: 'instant', scheduling: 'primary', melee: true,
+        weapon_layout: 'single', weapon_indices: [0],
+        timing: { prepare_ms: 200, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 },
+      }],
       teams: [{ from: 1, to: 30, team: 0 }],
       tech_disabled: [{ from: 15, to: 22 }],
       buffs: [{ key: 'submerge_cloak', data: { id: 1 }, source_team: 0, from: 5, to: 12, duration: 8, stacks: [1, '7'] }],
@@ -852,4 +875,202 @@ test('loadPlayerAssets resolves ModPack overlay player.* JSON bundles, HUD style
     '/api/assets/files/mechabellum-assets/assets/models/worm.js',
     '/api/assets/files/mechabellum-assets/assets/skill-icons.js',
   ]);
+});
+
+test('catalogSkills resolves 9-shard SkillSpec main slot damage, shots, and delivery kinds', () => {
+  const catalog = makeReferenceCatalog();
+
+  const brawlerMain = resolveUnitMainSkill(catalog, catalog.units.brawler);
+  assert.equal(brawlerMain?.slotId, 'main');
+  assert.equal(brawlerMain?.slot.skill, 'brawler_main');
+  assert.equal(brawlerMain?.skill.delivery.type, 'instant');
+  assert.equal(brawlerMain?.skill.targeting.melee, true);
+  assert.equal(resolveSkillDamageAtLevel(brawlerMain?.skill, 1), 3000);
+  assert.equal(resolveSkillDamageAtLevel(brawlerMain?.skill, 3), 9000);
+  assert.equal(resolveSkillShots(brawlerMain?.skill), 1);
+
+  const gunshipMain = resolveUnitMainSkill(catalog, catalog.units.gunship);
+  assert.equal(gunshipMain?.skill.delivery.type, 'projectile');
+  assert.equal(resolveSkillShots(gunshipMain?.skill), 1);
+
+  const volleySkill = {
+    ...gunshipMain.skill,
+    delivery: { ...gunshipMain.skill.delivery, count: 4 },
+  };
+  assert.equal(resolveSkillShots(volleySkill), 4);
+
+  // Synthetic by_level and self_destruct skills.
+  const byLevelSkill = {
+    ...brawlerMain.skill,
+    effects: {
+      on_hit: [{ type: 'damage', amount: { kind: 'by_level', values: [400, 900, 1500] } }],
+    },
+  };
+  assert.equal(resolveSkillDamageAtLevel(byLevelSkill, 2), 900);
+  assert.equal(resolveSkillDamageAtLevel(byLevelSkill, 5), 1500);
+
+  const selfDestructSkill = {
+    ...brawlerMain.skill,
+    effects: {
+      on_cast: [{
+        type: 'self_destruct',
+        explosion: { attack_base: 1200, amount: { kind: 'owner_stat', basis: 'attack', multiplier: 1 }, friendly_fire: false },
+      }],
+    },
+  };
+  assert.equal(resolveSkillDamageAtLevel(selfDestructSkill, 2), 2400);
+});
+
+test('player.js drives spin, side_arm, suicide_charge, control_beam, and sweep from new orthogonal SkillSlotMeta fields', () => {
+  const Visuals = loadVisuals();
+  // Visuals resolves `instant` against `defaults.skills.direct` and prioritizes explicit `defaults.skills.instant`.
+  const directFallback = Visuals.createResolver(refManifest).resolveUnitSkill({
+    unitKey: 'unknown_brawler',
+    skillKey: 'main',
+    pathKind: 'instant',
+  });
+  assert.equal(directFallback.vfx.effectivePreset, 'builtin:melee_arc');
+  assert.equal(directFallback.vfx.params.color, '#ff9f43');
+
+  const explicitInstant = Visuals.createResolver({
+    schema_version: 1,
+    defaults: {
+      skills: {
+        direct: { vfx: { preset: 'builtin:melee_arc', params: { color: '#111111' } } },
+        instant: { vfx: { preset: 'builtin:melee_arc', params: { color: '#22c55e' } } },
+      },
+    },
+  }).resolveUnitSkill({ unitKey: 'unknown_brawler', skillKey: 'main', pathKind: 'instant' });
+  assert.equal(explicitInstant.vfx.params.color, '#22c55e');
+
+  const timeline = {
+    schema: 'mechcore.timeline',
+    schema_version: 2,
+    producer: 'simulator',
+    round: 1,
+    ticks_per_second: 20,
+    ticks: 40,
+    cores: [
+      { seat: 'blue', begin: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+      { seat: 'red', begin: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+    ],
+    rosters: [[], []],
+    arsenals: [{ skills: [], equipment: [] }, { skills: [], equipment: [] }],
+    score_sources: [],
+    field: { half_width: 40000, half_depth: 35000 },
+    regions: [],
+    units: [
+      // Unit 1: side_arm dual-wield + permanent preemptive self_destruct
+      {
+        id: 1, kind: 'guardian', original_team: 0, level: 1, air: false, radius: 400, max_life: 5000,
+        skills: [
+          {
+            slot: 0, slot_id: 'main', subslot_index: 0, skill_slug: 'guardian_main', skill_key: 'main',
+            role: 'main', delivery_kind: 'projectile', scheduling: 'primary', melee: false,
+            weapon_layout: 'single', weapon_indices: [0],
+            timing: { prepare_ms: 100, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 },
+          },
+          {
+            slot: 1, slot_id: 'dual_wield', subslot_index: 0, skill_slug: 'guardian_side', skill_key: 'dual_wield',
+            tech_key: 'dual_wield', role: 'extra', delivery_kind: 'projectile', scheduling: 'side_arm',
+            melee: false, weapon_layout: 'single', emp_immune: true, weapon_indices: [1],
+            timing: { prepare_ms: 100, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 },
+          },
+          {
+            slot: 2, slot_id: 'charge', subslot_index: 0, skill_slug: 'guardian_charge', skill_key: 'charge',
+            tech_key: 'charge', role: 'extra', delivery_kind: 'instant', scheduling: 'fsm_controlled',
+            self_destruct: true, melee: true, weapon_layout: 'single', preemptive: true,
+            preemptive_duration_ticks: 10, weapon_indices: [],
+            timing: { prepare_ms: 0, attack_point_ms: 0, backswing_ms: 0, cooling_ms: 0 },
+          },
+        ],
+        preemptive: [{ slot: 2, skill_key: 'charge', from: 20, to: 35, duration_ticks: 10, ready_tick: 30 }],
+        teams: [{ from: 1, to: 40, team: 0 }],
+        spans: [{
+          from: 1, to: 40, rebirth_count: 0,
+          x: [-5000, '39'], y: [0, '39'], z: [0, '39'],
+          body: [900, '39'], turret: [900, '39'],
+          life: [5000, '39'], max_life: [5000, '39'], motion: [0, '39'], move_speed: [0, '39'],
+        }],
+      },
+      // Unit 2: spin (`cadence_gate: around_enemy_count`) + control_beam + sweep
+      {
+        id: 2, kind: 'brawler', original_team: 1, level: 1, air: false, radius: 400, max_life: 4000,
+        skills: [
+          {
+            slot: 0, slot_id: 'main', subslot_index: 0, skill_slug: 'brawler_sweep', skill_key: 'main',
+            role: 'main', delivery_kind: 'sweep', scheduling: 'primary', melee: false,
+            weapon_layout: 'single', weapon_indices: [0],
+            timing: { prepare_ms: 100, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 },
+          },
+          {
+            slot: 1, slot_id: 'whirlwind', subslot_index: 0, skill_slug: 'brawler_spin', skill_key: 'whirlwind',
+            tech_key: 'whirlwind', role: 'extra', delivery_kind: 'instant', scheduling: 'transient_preemptive',
+            cadence_gate: 'around_enemy_count', melee: true, weapon_layout: 'single', weapon_indices: [],
+            timing: { prepare_ms: 100, attack_point_ms: 200, backswing_ms: 0, cooling_ms: 100 },
+          },
+          {
+            slot: 2, slot_id: 'beam', subslot_index: 0, skill_slug: 'brawler_ctrl', skill_key: 'beam',
+            tech_key: 'beam', role: 'extra', delivery_kind: 'control_beam', scheduling: 'independent',
+            melee: false, weapon_layout: 'single', weapon_indices: [1],
+            timing: { prepare_ms: 0, attack_point_ms: 0, backswing_ms: 0, cooling_ms: 0 },
+          },
+        ],
+        attack_cycles: [
+          { slot: 1, sequence: 0, start_tick: 5, impact_tick: 12, end_tick: 25, interval_ticks: 40, attack_index: 1 },
+          {
+            slot: 0, sequence: 0, start_tick: 10, impact_tick: 12, attacking_end_tick: 22, end_tick: 25,
+            interval_ticks: 40, attack_index: 1, target: { kind: 'unit', id: 1 },
+            sweep: { start: [-6000, -1000], end: [-4000, 1000], width: 500, duration_ticks: 10 },
+          },
+        ],
+        skill_states: [{ slot: 2, status: 'attack', from: 10, to: 20 }],
+        skill_targets: [{ slot: 2, from: 10, to: 20, target: { kind: 'unit', id: 1 } }],
+        teams: [{ from: 1, to: 40, team: 1 }],
+        spans: [{
+          from: 1, to: 40, rebirth_count: 0,
+          x: [5000, '39'], y: [0, '39'], z: [0, '39'],
+          body: [2700, '39'], turret: [2700, '39'],
+          life: [4000, '39'], max_life: [4000, '39'], motion: [2, '39'], move_speed: [0, '39'],
+        }],
+      },
+    ],
+    rebirths: [],
+    buildings: [],
+    projectiles: [],
+    shields: [],
+    terrains: [],
+    deployments: [],
+    events: [
+      { kind: 'damage', tick: 12, source: { kind: 'unit', id: 2 }, target: { kind: 'unit', id: 1 }, skill_slot: 1, amount: 500, splash: 3500 },
+    ],
+    formations: [],
+    statistics: [],
+  };
+
+  const player = bootPlayerWithManifest(timeline, refManifest);
+  const [u1, u2] = player.units;
+
+  // Unit 1: side_arm active before preemptive -> mode = "dual"; during self_destruct preemptive -> mode = "suicide_charge".
+  const poseDual = player.samplePose(u1, 10);
+  assert.equal(poseDual.mode, 'dual');
+  assert.equal(poseDual.dualRanged, true);
+  const poseSuicide = player.samplePose(u1, 25);
+  assert.equal(poseSuicide.mode, 'suicide_charge');
+
+  // Unit 2: spin, sweep, control_beam detected purely from orthogonal SkillSlotMeta fields.
+  assert.equal(u2.hasSpinCycles, true);
+  assert.equal(u2.hasSweeps, true);
+  assert.equal(u2.hasControlBeams, true);
+  assert.equal(u2.hasBeamCycles, true);
+  assert.equal(u2.hasMeleeCycles, false);
+  assert.deepEqual([...u2.spins], [12]);
+  const poseSpin = player.samplePose(u2, 12);
+  assert.ok(poseSpin.spin > 0 && poseSpin.spin < 1, `expected active spin phase, got ${poseSpin.spin}`);
+
+  // SVG snapshot during overlapping spin + sweep + control_beam renders cleanly with finite geometry.
+  const svg = player.snapshot(14);
+  assert.doesNotMatch(svg, /NaN|Infinity/);
+  assert.match(svg, /#bc35ff/, 'sweep beam renders default outer color');
+  assert.match(svg, /#3200ff/, 'control beam renders default outer color');
 });

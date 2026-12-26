@@ -8,6 +8,7 @@ import {
 } from '../src/player/assets.ts';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const refSkillsShard = JSON.parse(read('./fixtures/reference/data/skills.json'));
 const refUnits = JSON.parse(read('./fixtures/reference/data/units.json'));
 const refTechs = JSON.parse(read('./fixtures/reference/data/technologies.json'));
 const refSkills = JSON.parse(read('./fixtures/reference/data/commander_skills.json'));
@@ -18,6 +19,7 @@ function makeReferenceCatalog() {
   return {
     schema_version: 1,
     build: 'reference-0.1.0',
+    skills: refSkillsShard.skills,
     units: refUnits.units,
     technologies: refTechs.technologies ?? {
       trooper: {
@@ -349,7 +351,20 @@ test('roster, arsenal, and player.js render packs/reference battle with empty as
         air: false,
         radius: Math.round(refUnits.units.trooper.collision_radius * 100),
         max_life: refUnits.units.trooper.max_life,
-        skills: [{ slot: 0, skill_key: 'main', role: 'main', kind: 'projectile', melee: false, weapon_mode: 'normal', weapon_indices: [0] }],
+        skills: [{
+          slot: 0,
+          slot_id: 'main',
+          subslot_index: 0,
+          skill_slug: 'trooper_main',
+          skill_key: 'main',
+          role: 'main',
+          delivery_kind: 'projectile',
+          scheduling: 'primary',
+          melee: false,
+          weapon_layout: 'single',
+          weapon_indices: [0],
+          timing: { prepare_ms: 100, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 },
+        }],
         teams: [{ from: 1, to: 20, team: 0 }],
         spans: [{
           from: 1,
@@ -376,7 +391,20 @@ test('roster, arsenal, and player.js render packs/reference battle with empty as
         air: false,
         radius: Math.round(refUnits.units.sniper.collision_radius * 100),
         max_life: refUnits.units.sniper.max_life,
-        skills: [{ slot: 0, skill_key: 'main', role: 'main', kind: 'projectile', melee: false, weapon_mode: 'normal', weapon_indices: [0] }],
+        skills: [{
+          slot: 0,
+          slot_id: 'main',
+          subslot_index: 0,
+          skill_slug: 'sniper_main',
+          skill_key: 'main',
+          role: 'main',
+          delivery_kind: 'projectile',
+          scheduling: 'primary',
+          melee: false,
+          weapon_layout: 'single',
+          weapon_indices: [0],
+          timing: { prepare_ms: 200, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 },
+        }],
         teams: [{ from: 1, to: 20, team: 1 }],
         spans: [{
           from: 1,
