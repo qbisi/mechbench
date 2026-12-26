@@ -17,6 +17,7 @@ interface StageWindow extends Window {
       initial: Timeline;
       initialIndex?: number;
     };
+    coreMaximums?: [number | null, number | null] | null;
     assetsManifest?: PlayerAssetsBundle['manifest'];
     rosterAssets: PlayerAssetsBundle['roster'];
     arsenalAssets: PlayerAssetsBundle['arsenal'];
@@ -147,6 +148,7 @@ export function ReplayPlayerStage({
         initial: initialTimeline,
         initialIndex: targetRound,
       },
+      coreMaximums: session.core_maximums ?? null,
       assetsManifest: assets.manifest,
       rosterAssets: assets.roster,
       arsenalAssets: assets.arsenal,
@@ -162,6 +164,7 @@ export function ReplayPlayerStage({
     session.title,
     session.kind,
     session.rounds,
+    session.core_maximums,
     targetRound,
     autoPlayOverride,
     drawerOpen,

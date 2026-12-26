@@ -49,6 +49,7 @@
 
   const hostBoot = window.__MECHBENCH_BOOT__ || null;
   const embedded = hostBoot ? hostBoot.embedded : JSON.parse(document.getElementById('timeline').textContent);
+  const coreMaximums = Array.isArray(hostBoot?.coreMaximums) ? hostBoot.coreMaximums : null;
   const assetsManifest = hostBoot ? (hostBoot.assetsManifest || null) : readEmbeddedJson('assets-manifest', null);
   const rosterAssets = normalizeRoster(hostBoot ? hostBoot.rosterAssets : readEmbeddedJson('roster-assets', null));
   const arsenalAssets = normalizeArsenal(hostBoot ? hostBoot.arsenalAssets : readEmbeddedJson('arsenal-assets', null));
@@ -3814,8 +3815,9 @@
     syncDeployToggle(st, items.length);
   }
 
-  function coreMaximum(core) {
-    if (core.maximum != null && core.maximum > 0) return core.maximum;
+  function coreMaximum(core, side) {
+    const sessionMax = coreMaximums?.[side];
+    if (sessionMax != null && sessionMax > 0) return sessionMax;
     if (core.begin != null && core.begin > 0) return core.begin;
     return null;
   }
@@ -3869,7 +3871,7 @@
         card.append(name,effect);list.append(card);
       }
       if(!officers.length){const empty=document.createElement('p');empty.textContent='No officers';list.append(empty);}
-      const max=coreMaximum(core);
+      const max=coreMaximum(core,i);
       v.panel.classList.toggle('unknown',core.begin==null || max===null);
       v.track.setAttribute('aria-label',`${coreLabel} reactor core`);
     }
@@ -3925,7 +3927,7 @@
         panel.setAttribute('aria-hidden',String(hidePanels));
       }
       document.getElementById(`arsenal-${i}`).hidden=!arsenal.skills.length&&!arsenal.equipment.length;
-      const core=data.cores[i], known=core.begin!=null, max=coreMaximum(core);
+      const core=data.cores[i], known=core.begin!=null, max=coreMaximum(core,i);
       const investment=core.supply+data.rosters[i].reduce((sum,row)=>sum+(row.investment_supply??0),0);
       document.getElementById(`supply-value-${i}`).textContent=`${core.supply}/${investment}`;
       const damage=ending.damage[i];
