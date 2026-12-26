@@ -393,13 +393,18 @@ pub(crate) mod tests {
                         "rounds": [
                             {
                                 "round": 1,
-                                "state": { "kind": "state", "round": 1, "blue": { "reactor_core": 3000 }, "red": { "reactor_core": 3000 } },
+                                "state": { "kind": "state", "round": 1, "blue": { "reactor_core": 4100 }, "red": { "reactor_core": 3900 } },
                                 "actions": { "kind": "action", "round": 1, "blue": [], "red": [] }
                             },
                             {
                                 "round": 2,
-                                "state": { "kind": "state", "round": 2, "blue": { "reactor_core": 2500 }, "red": { "reactor_core": 2500 } },
-                                "actions": { "kind": "action", "round": 2, "blue": [{ "type": "concede" }], "red": [] }
+                                "state": { "kind": "state", "round": 2, "blue": { "reactor_core": 3500 }, "red": { "reactor_core": 3900 } },
+                                "actions": { "kind": "action", "round": 2, "blue": [], "red": [] }
+                            },
+                            {
+                                "round": 3,
+                                "state": { "kind": "state", "round": 3, "blue": { "reactor_core": 2500 }, "red": { "reactor_core": 2500 } },
+                                "actions": { "kind": "action", "round": 3, "blue": [{ "type": "concede" }], "red": [] }
                             }
                         ],
                         "result": null
@@ -517,6 +522,7 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(round["round"], 1);
         assert_eq!(round["timeline"]["ticks"], 25);
+        assert!(round.get("core_maximums").is_none());
 
         let calls_before = mock.timeline_calls.load(Ordering::Relaxed);
         let (status, _) = get_json(&app, &round_uri).await;
@@ -586,5 +592,36 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err["error"]["kind"], "refused");
+    }
+
+    #[tokio::test]
+    async fn match_rounds_advertise_opening_core_maximums() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("match.yaml"), "kind: match\n").unwrap();
+
+        let mock = Arc::new(MockRpcBackend::new());
+        let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
+            rpc: mock,
+            library_roots: vec![LibraryRoot::open(dir.path(), Some("replays".into())).unwrap()],
+            max_sessions: 4,
+        }));
+        let app = router(service, None);
+
+        let (status, opened) = post_json(
+            &app,
+            "/api/sessions/path",
+            r#"{"path":"replays/match.yaml"}"#,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(opened["rounds"].as_array().unwrap().len(), 2);
+        let session_id = opened["id"].as_str().unwrap();
+
+        for idx in 0..2 {
+            let (status, round) =
+                get_json(&app, &format!("/api/sessions/{session_id}/rounds/{idx}")).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(round["core_maximums"], json!([4100, 3900]));
+        }
     }
 }

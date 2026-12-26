@@ -92,6 +92,7 @@ const makeElement = (tag = 'div', id = '') => {
     },
     setAttribute(k, v) { attrs.set(k, String(v)); },
     getAttribute(k) { return attrs.get(k) ?? null; },
+    removeAttribute(k) { attrs.delete(k); },
     append(...nodes) {
       for (const n of nodes) {
         if (n && typeof n === 'object') {
@@ -829,4 +830,71 @@ test('live mode boots directly on embedded.initialIndex and lazily loads earlier
   assert.equal(player.roundIndex, 0);
   assert.equal(getEl('round').value, '0');
   assert.equal(getEl('previous-round').disabled, true);
+});
+
+test('red and blue reactor core health bars render for explicit maximums, fall back when maximum is null, and stay unknown when begin is null', () => {
+  // Explicit begin and maximum (typical hydrated match round 2+):
+  {
+    const round = makeTimeline(3, 10);
+    round.cores[0].begin = 2400;
+    round.cores[0].maximum = 4000;
+    round.cores[0].damage = 400;
+    round.cores[1].begin = 3000;
+    round.cores[1].maximum = 4000;
+    round.cores[1].damage = 0;
+    const { player, getEl } = bootLivePlayer({ rounds: [round] });
+    player.seek(0);
+    assert.equal(getEl('core-0').classList.contains('unknown'), false);
+    assert.equal(getEl('core-1').classList.contains('unknown'), false);
+    assert.equal(getEl('core-fill-0').style.width, '60%');
+    assert.equal(getEl('core-fill-1').style.width, '75%');
+    assert.equal(getEl('core-value-0').textContent, '2400');
+    assert.equal(getEl('core-value-1').textContent, '3000');
+    assert.equal(getEl('core-track-0').getAttribute('aria-valuemax'), '4000');
+
+    player.seek(player.endTick);
+    assert.equal(getEl('core-fill-0').style.width, '50%');
+    assert.equal(getEl('core-value-0').textContent, '2000');
+  }
+
+  // Known begin with null maximum (e.g. stateless RPC timeline without match history):
+  {
+    const round = makeTimeline(1, 10);
+    round.cores[0].begin = 3000;
+    round.cores[0].maximum = null;
+    round.cores[0].damage = 600;
+    round.cores[1].begin = 2800;
+    round.cores[1].maximum = null;
+    round.cores[1].damage = 0;
+    const { player, getEl } = bootLivePlayer({ rounds: [round] });
+    player.seek(0);
+    assert.equal(getEl('core-0').classList.contains('unknown'), false);
+    assert.equal(getEl('core-1').classList.contains('unknown'), false);
+    assert.equal(getEl('core-fill-0').style.width, '100%');
+    assert.equal(getEl('core-fill-1').style.width, '100%');
+    assert.equal(getEl('core-track-0').getAttribute('aria-valuemax'), '3000');
+    assert.equal(getEl('core-track-1').getAttribute('aria-valuemax'), '2800');
+
+    player.seek(player.endTick);
+    assert.equal(getEl('core-fill-0').style.width, '80%');
+    assert.equal(getEl('core-value-0').textContent, '2400');
+  }
+
+  // Unknown cores (recording without core history):
+  {
+    const round = makeTimeline(1, 10);
+    round.cores[0].begin = null;
+    round.cores[0].maximum = null;
+    round.cores[1].begin = null;
+    round.cores[1].maximum = null;
+    const { player, getEl } = bootLivePlayer({ rounds: [round] });
+    player.seek(0);
+    assert.equal(getEl('core-0').classList.contains('unknown'), true);
+    assert.equal(getEl('core-1').classList.contains('unknown'), true);
+    assert.equal(getEl('core-fill-0').style.width, '0%');
+    assert.equal(getEl('core-fill-1').style.width, '0%');
+    assert.equal(getEl('core-value-0').textContent, '—');
+    assert.equal(getEl('core-value-1').textContent, '—');
+    assert.equal(getEl('core-track-0').getAttribute('aria-valuemax'), null);
+  }
 });

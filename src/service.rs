@@ -107,6 +107,8 @@ struct RoundEnvelopeHeader<'a> {
     seed_source: Option<&'a str>,
     #[serde(skip_serializing_if = "is_empty_slice")]
     warnings: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    core_maximums: Option<[Option<i32>; 2]>,
 }
 
 fn is_empty_slice(items: &[String]) -> bool {
@@ -123,6 +125,7 @@ enum RoundInput {
 struct RoundSpec {
     round: i32,
     key: String,
+    core_maximums: [Option<i32>; 2],
     input: RoundInput,
 }
 
@@ -564,7 +567,12 @@ impl WorkbenchService {
                 let spec = Arc::clone(&session.specs[index]);
                 let cache_key = (spec.key.clone(), view);
                 if let Some(cached) = guard.timeline_cache.get(&cache_key).cloned() {
-                    return encode_round_payload_json(session_id, index, &cached);
+                    return encode_round_payload_json(
+                        session_id,
+                        index,
+                        &cached,
+                        spec.core_maximums,
+                    );
                 }
                 if view == TimelineView::Playback
                     && matches!(session.slots[index], RoundSlot::Computing)
@@ -593,7 +601,8 @@ impl WorkbenchService {
             Ok((actual_gen, cached)) => {
                 guard.sync_generation(actual_gen);
                 let cached = Arc::new(cached);
-                let encoded = encode_round_payload_json(session_id, index, &cached)?;
+                let encoded =
+                    encode_round_payload_json(session_id, index, &cached, spec.core_maximums)?;
                 guard.insert_cached_timeline((spec.key.clone(), view), Arc::clone(&cached));
                 if view == TimelineView::Playback
                     && let Some(session_mut) = guard.sessions.get_mut(session_id)
@@ -771,6 +780,7 @@ fn prepare_via_rpc(
                 specs: vec![RoundSpec {
                     round,
                     key,
+                    core_maximums: [None, None],
                     input: RoundInput::Layout { layout, seed },
                 }],
             })
@@ -784,6 +794,7 @@ fn prepare_via_rpc(
                 .get("rounds")
                 .and_then(Value::as_array)
                 .ok_or_else(|| WorkbenchError::failed("convert(to: match) missing rounds array"))?;
+            let core_maximums = match_core_maximums(rounds);
             let mut specs = Vec::new();
             for (idx, entry) in rounds.iter().enumerate() {
                 let Some(actions_obj) = entry.get("actions").filter(|v| v.is_object()) else {
@@ -815,6 +826,7 @@ fn prepare_via_rpc(
                 specs.push(RoundSpec {
                     round,
                     key,
+                    core_maximums,
                     input: RoundInput::MatchRound { state, actions },
                 });
             }
@@ -827,6 +839,27 @@ fn prepare_via_rpc(
         }
         _ => unreachable!("detect_yaml_kind filters kinds"),
     }
+}
+
+fn match_core_maximums(rounds: &[Value]) -> [Option<i32>; 2] {
+    let mut maximums = [None::<i32>; 2];
+    for entry in rounds {
+        let Some(state) = entry.get("state") else {
+            continue;
+        };
+        for (seat, side) in ["blue", "red"].into_iter().enumerate() {
+            if let Some(core) = state
+                .get(side)
+                .and_then(|s| s.get("reactor_core"))
+                .and_then(Value::as_i64)
+                .and_then(|v| i32::try_from(v).ok())
+                .filter(|&v| v > 0)
+            {
+                maximums[seat] = Some(maximums[seat].map_or(core, |prev| prev.max(core)));
+            }
+        }
+    }
+    maximums
 }
 
 fn actions_have_concede(actions_obj: &Value) -> bool {
@@ -961,6 +994,7 @@ fn encode_round_payload_json(
     session_id: &str,
     index: usize,
     cached: &CachedRoundJson,
+    core_maximums: [Option<i32>; 2],
 ) -> Result<Vec<u8>> {
     let header = RoundEnvelopeHeader {
         session_id,
@@ -970,6 +1004,10 @@ fn encode_round_payload_json(
         seed: cached.seed,
         seed_source: cached.seed_source.as_deref(),
         warnings: &cached.warnings,
+        core_maximums: core_maximums
+            .iter()
+            .any(Option::is_some)
+            .then_some(core_maximums),
     };
     let mut bytes = serde_json::to_vec(&header).map_err(|err| {
         WorkbenchError::failed(format!("failed to serialize round header: {err}"))

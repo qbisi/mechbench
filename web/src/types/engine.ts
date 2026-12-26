@@ -113,6 +113,7 @@ export interface RoundTimelinePayload {
   seed?: number;
   seed_source?: string;
   warnings?: string[];
+  core_maximums?: [number | null, number | null];
   timeline: Timeline;
 }
 

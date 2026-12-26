@@ -3814,6 +3814,12 @@
     syncDeployToggle(st, items.length);
   }
 
+  function coreMaximum(core) {
+    if (core.maximum != null && core.maximum > 0) return core.maximum;
+    if (core.begin != null && core.begin > 0) return core.begin;
+    return null;
+  }
+
   function resetHud() {
     panelsVisibleUntil = -Infinity;
     clearOpeningOverlays();
@@ -3863,7 +3869,8 @@
         card.append(name,effect);list.append(card);
       }
       if(!officers.length){const empty=document.createElement('p');empty.textContent='No officers';list.append(empty);}
-      v.panel.classList.toggle('unknown',core.begin===null || core.maximum===null);
+      const max=coreMaximum(core);
+      v.panel.classList.toggle('unknown',core.begin==null || max===null);
       v.track.setAttribute('aria-label',`${coreLabel} reactor core`);
     }
   }
@@ -3918,17 +3925,17 @@
         panel.setAttribute('aria-hidden',String(hidePanels));
       }
       document.getElementById(`arsenal-${i}`).hidden=!arsenal.skills.length&&!arsenal.equipment.length;
-      const core=data.cores[i], known=core.begin!==null;
+      const core=data.cores[i], known=core.begin!=null, max=coreMaximum(core);
       const investment=core.supply+data.rosters[i].reduce((sum,row)=>sum+(row.investment_supply??0),0);
       document.getElementById(`supply-value-${i}`).textContent=`${core.supply}/${investment}`;
       const damage=ending.damage[i];
       const value=known?core.begin-damage:null;
       v.fill.style.filter=`brightness(${1+ending.flash[i]*1.5})`;
-      v.fill.style.width=known && core.maximum>0?`${Math.max(0,Math.min(100,100*value/core.maximum))}%`:'0%';
+      v.fill.style.width=known && max!==null?`${Math.max(0,Math.min(100,100*value/max))}%`:'0%';
       v.value.textContent=known?String(value):'—';
-      if (known && core.maximum!==null) {
+      if (known && max!==null) {
         v.track.setAttribute('aria-valuemin',String(Math.min(0,value)));
-        v.track.setAttribute('aria-valuemax',String(core.maximum));
+        v.track.setAttribute('aria-valuemax',String(max));
         v.track.setAttribute('aria-valuenow',String(value));
       } else {
         v.track.removeAttribute('aria-valuenow');
