@@ -116,6 +116,170 @@ export interface RoundTimelinePayload {
   timeline: Timeline;
 }
 
+export type SkillDeliveryKind =
+  | 'projectile'
+  | 'instant'
+  | 'laser'
+  | 'control_beam'
+  | 'sweep'
+  | 'gate_production';
+
+export type SlotSchedulingKind =
+  | 'primary'
+  | 'independent'
+  | 'join_group'
+  | 'side_arm'
+  | 'transient_preemptive'
+  | 'fsm_controlled';
+
+export type WeaponLayoutKind = 'single' | 'group' | 'standalone';
+
+export type CatalogDamageAmount =
+  | { kind: 'flat'; value: number }
+  | { kind: 'by_level'; values: number[] }
+  | { kind: 'rate_of_main'; rate: number };
+
+export type CatalogExplosionAmount =
+  | { kind: 'flat'; value: number }
+  | { kind: 'owner_stat'; basis: string; multiplier: number };
+
+export type CatalogSkillEffect =
+  | {
+      type: 'damage';
+      amount: CatalogDamageAmount;
+      shield_override?: number;
+      ignites_oil?: boolean;
+      projectile_strength?: number;
+    }
+  | {
+      type: 'apply_buff';
+      id: number;
+      duration: number;
+      [key: string]: unknown;
+    }
+  | {
+      type: 'spawn_terrain';
+      kind: 'fire' | 'oil' | 'fog' | 'acid';
+      radius?: number;
+      [key: string]: unknown;
+    }
+  | {
+      type: 'self_destruct';
+      explosion: {
+        attack_base?: number;
+        amount: CatalogExplosionAmount;
+        friendly_fire: boolean;
+        dead_fire?: { life_time: number; radius: number };
+      };
+    };
+
+export type CatalogSkillDelivery =
+  | {
+      type: 'projectile';
+      count: number;
+      release_interval: number;
+      speed: number;
+      target_offset_radius: number;
+      evenly_allocate_targets: boolean;
+      extra_search_range: number;
+      pre_flight_height: number;
+      simulated_motion: boolean;
+      interceptible: boolean;
+      max_life: number;
+    }
+  | { type: 'instant' }
+  | { type: 'laser'; damage_multipliers: number[] }
+  | {
+      type: 'control_beam';
+      warmup_attack_count: number;
+      warmup_damage_multiplier: number;
+      keeps_buffs: number[];
+    }
+  | {
+      type: 'sweep';
+      perpendicular: boolean;
+      length: number;
+      width: number;
+      sweeps: number;
+      damage_times: number;
+      damage_interval: number;
+      damage_delay: number;
+      hit_caps: Array<{ radius: number; max_hit: number }>;
+    }
+  | {
+      type: 'gate_production';
+      line: Record<string, unknown>;
+    };
+
+export interface CatalogSkill {
+  targeting: {
+    targets: { ground: boolean; air: boolean };
+    min_range?: number;
+    range: number;
+    attack_half_angle: number;
+    lock_target: boolean;
+    quick_switch_target: boolean;
+    melee?: boolean;
+    crosses_shields?: boolean;
+    extra_shield_range?: number;
+  };
+  cadence: {
+    timing: {
+      interval: number;
+      interval_offset: number;
+      initial_cooldown: number;
+      prepare: number;
+      attack_point: number;
+      backswing: number;
+      cooling: number;
+    };
+    magazine?: { capacity: number; reload: number };
+    gate?: { type: 'around_enemy_count'; select_radius: number; target_count: number };
+  };
+  delivery: CatalogSkillDelivery;
+  impact?: {
+    origin?: 'target' | 'self';
+    splash_radius?: number;
+    windup_interrupt?: 'target_and_angle' | 'uninterruptible';
+    retained_reaches_stealth?: boolean;
+    shield_blocks_center?: boolean;
+    wave?: { interval: number; step_radius: number };
+  };
+  effects?: {
+    on_cast?: CatalogSkillEffect[];
+    on_hit?: CatalogSkillEffect[];
+    on_kill?: CatalogSkillEffect[];
+  };
+}
+
+export interface CatalogAmmoPool {
+  base: number;
+  bonus_by_slot?: Record<string, number>;
+}
+
+export interface CatalogSkillSlot {
+  order: number;
+  role: 'main' | 'extra';
+  skill: string;
+  unlock?: 'always' | { tech: string };
+  initial_state?: 'active' | 'gated' | 'locked';
+  deferred_on_travel?: boolean;
+  scheduling: { kind: SlotSchedulingKind; [key: string]: unknown };
+  topology: {
+    layout: WeaponLayoutKind;
+    indices: number[];
+    per_skill: number;
+    fusillade?: boolean;
+    allow_same_target?: boolean;
+    [key: string]: unknown;
+  };
+  overrides?: {
+    range_offset?: number;
+    attack_half_angle?: number;
+  };
+  policy?: Record<string, unknown>;
+}
+
 export interface CatalogUnit {
   id: number;
   deployable?: boolean;
@@ -143,27 +307,8 @@ export interface CatalogUnit {
     loot_exp?: number[];
   };
   reactor_score?: number[];
-  attack: {
-    base_damage: number;
-    min_range?: number;
-    range: number;
-    splash_radius?: number;
-    melee?: boolean;
-    crosses_shields?: boolean;
-    targets?: { ground: boolean; air: boolean };
-    timing?: { interval: number };
-    weapons?: {
-      mode?: string;
-      indices?: number[];
-      per_skill?: number;
-    };
-    path?: {
-      type: string;
-      count?: number;
-      speed?: number;
-      interceptible?: boolean;
-    };
-  };
+  ammo_pools?: Record<string, CatalogAmmoPool>;
+  skill_slots: Record<string, CatalogSkillSlot>;
   localization?: { en?: string; zh?: string };
 }
 
@@ -189,6 +334,7 @@ export interface CatalogNamedEntry {
 export interface CatalogJson {
   schema_version: number;
   build: string;
+  skills: Record<string, CatalogSkill>;
   units: Record<string, CatalogUnit>;
   technologies: Record<string, Record<string, CatalogTech>>;
   commander_skills?: Record<string, CatalogNamedEntry>;

@@ -1,9 +1,9 @@
 // 5-layer ModPack visual resolution engine and namespaced (`builtin:*` / `custom:*`)
-// VFX preset & model rig registry per `docs/spec/document/pack.md`.
+// VFX preset & model rig registry per `docs/spec/modpack/pack.md`.
 //
 // Resolution order (lowest to highest priority):
 //   1) Procedural geometric fallback (`PROCEDURAL_DEFAULTS`)
-//   2) `manifest.defaults` (`skills.<SkillPathKind>`, `terrains.<key>`, `shields.<key>`)
+//   2) `manifest.defaults` (`skills.<delivery_kind|archetype>`, `terrains.<key>`, `shields.<key>`)
 //   3) Entity visual spec (`manifest.units.<unit_key>`, `buildings.<key>`, `commander_skills.<key>`, `buffs.<key>`)
 //   4) Active modifiers' `visual_overrides` (`technologies` -> `equipments` -> `buffs`,
 //      lexicographical within each tier, applied via RFC 7396 dot-path merge)
@@ -35,7 +35,22 @@ const Visuals = (() => {
 
   const FORBIDDEN_PATH_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
 
-  // Layer 1: host procedural geometric fallback by SkillPathKind.
+  // Layer 1: host procedural geometric fallback by delivery kind / visual archetype.
+  const PROCEDURAL_INSTANT_DEFAULT = {
+    anim: { type: 'melee_swing', windup_s: 0.25, duration_s: 0.6 },
+    vfx: {
+      preset: 'builtin:melee_arc',
+      params: { style: 'sparks', color: '#ff9f43', life: 0.3 },
+    },
+  };
+
+  const PROCEDURAL_SUPPORT_DEFAULT = {
+    vfx: {
+      preset: 'builtin:area_ring',
+      params: { color: '#38bdf8' },
+    },
+  };
+
   const PROCEDURAL_SKILL_DEFAULTS = {
     projectile: {
       vfx: {
@@ -43,13 +58,8 @@ const Visuals = (() => {
         params: { style: 'bolt', color: '#f4f4f4', trail: 8, head: 0.6, width: 0.5 },
       },
     },
-    direct: {
-      anim: { type: 'melee_swing', windup_s: 0.25, duration_s: 0.6 },
-      vfx: {
-        preset: 'builtin:melee_arc',
-        params: { style: 'sparks', color: '#ff9f43', life: 0.3 },
-      },
-    },
+    instant: PROCEDURAL_INSTANT_DEFAULT,
+    direct: PROCEDURAL_INSTANT_DEFAULT,
     laser: {
       vfx: {
         preset: 'builtin:beam',
@@ -97,12 +107,13 @@ const Visuals = (() => {
         params: { color: '#ff9a3a', life: 0.5 },
       },
     },
-    support: {
-      vfx: {
-        preset: 'builtin:area_ring',
-        params: { color: '#38bdf8' },
-      },
-    },
+    gate_production: PROCEDURAL_SUPPORT_DEFAULT,
+    support: PROCEDURAL_SUPPORT_DEFAULT,
+  };
+
+  const DEFAULT_SKILL_ARCHETYPE_FALLBACK = {
+    instant: 'direct',
+    gate_production: 'support',
   };
 
   const PROCEDURAL_SHIELD_DEFAULT = {
@@ -446,8 +457,11 @@ const Visuals = (() => {
     }) {
       // Layer 1: procedural geometric fallback
       const layer1 = deepClone(PROCEDURAL_SKILL_DEFAULTS[pathKind] || PROCEDURAL_SKILL_DEFAULTS.projectile);
-      // Layer 2: manifest.defaults.skills.<pathKind>
-      const defaultSkill = isPlainObject(defaults.skills) ? defaults.skills[pathKind] : null;
+      // Layer 2: manifest.defaults.skills.<pathKind> (falling back to visual archetype key when needed)
+      const fallbackKey = DEFAULT_SKILL_ARCHETYPE_FALLBACK[pathKind];
+      const defaultSkill = isPlainObject(defaults.skills)
+        ? (defaults.skills[pathKind] || (fallbackKey ? defaults.skills[fallbackKey] : null))
+        : null;
       let binding = defaultSkill ? mergePatch(layer1, defaultSkill) : layer1;
       // Layer 3: manifest.units.<unitKey>.skills.<skillKey>
       const unitSpec = isPlainObject(unitsMap[unitKey]) ? unitsMap[unitKey] : {};
@@ -523,7 +537,10 @@ const Visuals = (() => {
     // Resolves a building's VFX & model rig.
     function resolveBuilding(buildingKey, defaultPathKind = 'projectile') {
       const layer1 = deepClone(PROCEDURAL_SKILL_DEFAULTS[defaultPathKind] || PROCEDURAL_SKILL_DEFAULTS.projectile);
-      const defaultSkill = isPlainObject(defaults.skills) ? defaults.skills[defaultPathKind] : null;
+      const fallbackKey = DEFAULT_SKILL_ARCHETYPE_FALLBACK[defaultPathKind];
+      const defaultSkill = isPlainObject(defaults.skills)
+        ? (defaults.skills[defaultPathKind] || (fallbackKey ? defaults.skills[fallbackKey] : null))
+        : null;
       const base = defaultSkill ? mergePatch(layer1, defaultSkill) : layer1;
       const spec = isPlainObject(buildingsMap[buildingKey]) ? buildingsMap[buildingKey] : {};
       const mergedVfx = spec.vfx ? mergePatch(base.vfx, spec.vfx) : base.vfx;
