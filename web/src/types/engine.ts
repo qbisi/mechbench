@@ -252,11 +252,6 @@ export interface CatalogSkill {
   };
 }
 
-export interface CatalogAmmoPool {
-  base: number;
-  bonus_by_slot?: Record<string, number>;
-}
-
 export interface CatalogSkillSlot {
   order: number;
   role: 'main' | 'extra';
@@ -307,7 +302,6 @@ export interface CatalogUnit {
     loot_exp?: number[];
   };
   reactor_score?: number[];
-  ammo_pools?: Record<string, CatalogAmmoPool>;
   skill_slots: Record<string, CatalogSkillSlot>;
   localization?: { en?: string; zh?: string };
 }
